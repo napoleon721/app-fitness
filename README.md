@@ -41,17 +41,31 @@ python3 -m http.server 8000
 
 Después abre `http://localhost:8000`.
 
+## Usarla en varios dispositivos (sincronización)
+
+No hay cuentas ni contraseñas. Tus datos se guardan **cifrados** (AES-256) en un *gist* privado de tu propia cuenta de GitHub, y cada dispositivo se conecta una sola vez.
+
+1. En el primer dispositivo ve a **Perfil → Sincronización → Crea tu código en GitHub**. El permiso `gist` ya viene marcado. En *Expiration* elige **No expiration** y toca **Generate token**.
+2. Copia el código (empieza con `ghp_`), pégalo en Napo y toca **Activar sincronización**.
+3. En cada dispositivo nuevo abre Napo, toca **Ya uso Napo en otro dispositivo** y pega el código. También puedes abrir el **enlace** que da **Copiar enlace**.
+
+Desde ahí, todo se sincroniza solo: cada vez que guardas algo, al abrir la app y cada minuto mientras está abierta. Si cambias algo en dos dispositivos al mismo tiempo, se combinan las comidas, entrenos, carreras, el peso y el agua. Los borrados también llegan a los demás dispositivos. En el perfil, la rutina y el chat gana el cambio más reciente.
+
+**Importante en iPhone:** la app instalada en la pantalla de inicio guarda sus datos aparte de Safari. Si ya la instalaste, pega el código **dentro de la app**: el enlace se abre en Safari, no en la app.
+
+El código es tu llave: quien lo tenga puede leer tus datos. No lo compartas. Si se te pierde o se filtra, bórralo en GitHub (*Settings → Developer settings → Personal access tokens*) y crea otro. Para usar uno nuevo, desconecta y vuelve a conectar cada dispositivo con el código nuevo.
+
 ## Activar la IA (opcional)
 
 1. Crea una clave en [console.anthropic.com](https://console.anthropic.com) → **API Keys**. El uso de la API se cobra aparte de la suscripción de Claude.
 2. En la app ve a **Hoy → tu avatar (Perfil)** y pega la clave en "Clave de API de Claude".
 
-La clave se guarda **solo en tu teléfono** y se usa para hablar directamente con la API de Anthropic. Por eso esta app es para uso personal: no la publiques con tu clave puesta ni la compartas.
+La clave se guarda en tus dispositivos (si sincronizas, viaja cifrada) y se usa para hablar directamente con la API de Anthropic. Por eso esta app es para uso personal: no la publiques con tu clave puesta ni la compartas.
 
 ## Límites que debes conocer
 
 - **GPS con pantalla bloqueada:** iOS pausa el GPS de las apps web cuando bloqueas la pantalla. Napo mantiene la pantalla encendida mientras corres. Llévala en la mano o en un brazalete. Para seguir el GPS con el teléfono bloqueado y conectarse a Apple Health o al Apple Watch, haría falta una app nativa (Swift o React Native/Expo, más una cuenta de Apple Developer).
-- **Datos guardados en el teléfono:** tus datos viven en el navegador. Usa **Perfil → Exportar** de vez en cuando para respaldarlos.
+- **Datos y respaldo:** sin sincronización, tus datos viven solo en ese navegador. Con sincronización, tienes además la copia cifrada en GitHub. **Perfil → Exportar** sigue sirviendo como respaldo extra.
 - **Estimaciones:** las calorías son aproximadas. Las porciones salvadoreñas varían mucho de un lugar a otro.
 
 ## Estructura
@@ -64,6 +78,7 @@ js/data.js            comidas de El Salvador, ejercicios, rutinas
 js/store.js           datos locales y cálculo de metas
 js/ai.js              Claude (SDK oficial) + motor local sin conexión
 js/run.js             GPS: distancia, ritmo, calorías, parciales
+js/sync.js            sincronización cifrada entre dispositivos (gist de GitHub)
 sw.js                 funciona sin conexión
 manifest.webmanifest  instalación como app
 ```

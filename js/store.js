@@ -1,5 +1,5 @@
-// Estado persistente en el teléfono (localStorage). Nada sale del dispositivo
-// salvo los mensajes al coach con IA si configuras tu clave.
+// Estado persistente en el dispositivo (localStorage). Si activas la
+// sincronización, una copia cifrada viaja a un gist privado de tu GitHub.
 const KEY = 'napo-daily:v1';
 
 const blank = () => ({
@@ -12,9 +12,18 @@ const blank = () => ({
   plan: null,
   chat: [],
   settings: { apiKey: '', voice: true },
+  deleted: {}, // id -> fecha de borrado, para que el borrado llegue a otros dispositivos
+  stamps: {}, // sección -> última edición (perfil, rutina, chat, ajustes)
+  updatedAt: 0,
 });
 
+// Secciones que se resuelven por "la edición más reciente gana".
+export const STAMPED = ['profile', 'plan', 'chat', 'settings'];
+const hashes = {};
+const snap = () => { for (const k of STAMPED) hashes[k] = JSON.stringify(state[k]); };
+
 let state = load();
+snap();
 const subs = new Set();
 
 function load() {
@@ -28,13 +37,29 @@ function load() {
 
 export const S = () => state;
 export function save() {
+  const now = Date.now();
+  for (const k of STAMPED) {
+    const h = JSON.stringify(state[k]);
+    if (h !== hashes[k]) { state.stamps = { ...state.stamps, [k]: now }; hashes[k] = h; }
+  }
+  state.updatedAt = now;
   localStorage.setItem(KEY, JSON.stringify(state));
-  subs.forEach((fn) => fn(state));
+  subs.forEach((fn) => fn(state, { local: true }));
+}
+// Reemplaza el estado con uno ya fusionado (viene de la sincronización).
+export function replace(obj) {
+  state = { ...blank(), ...obj };
+  snap();
+  localStorage.setItem(KEY, JSON.stringify(state));
+  subs.forEach((fn) => fn(state, { local: false }));
+}
+export function tomb(id) {
+  state.deleted = { ...state.deleted, [id]: Date.now() };
 }
 export const onChange = (fn) => subs.add(fn);
 export function reset() {
   state = blank();
-  save();
+  localStorage.setItem(KEY, JSON.stringify(state));
 }
 export function importData(obj) {
   state = { ...blank(), ...obj };

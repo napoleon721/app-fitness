@@ -1,7 +1,8 @@
-import { S, save, reset, importData, uid, todayKey, day, totals, burned, computeTargets, streak, lastNDays, currentWeight } from './store.js';
+import { S, save, reset, importData, onChange, tomb, uid, todayKey, day, totals, burned, computeTargets, streak, lastNDays, currentWeight } from './store.js';
 import { FOODS, FOOD_CATS, MEAL_SLOTS, foodById, RUN_SESSIONS } from './data.js';
 import * as AI from './ai.js';
 import { Tracker, fmtPace, fmtTime, haversine } from './run.js';
+import * as Sync from './sync.js';
 
 // ================= utilidades =================
 const $ = (s, r = document) => r.querySelector(s);
@@ -151,7 +152,7 @@ function renderToday() {
     <div class="head">
       <div><div class="t">${new Date().toLocaleDateString('es-SV', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
       <h1>${greet()}, <span class="grad-text">${esc(s.profile.name)}</span></h1></div>
-      <button class="avatar-btn glass" id="profileBtn" aria-label="Perfil">${napo('happy', '').replace('class="napo ', 'style="width:36px;height:36px" class="')}</button>
+      <button class="avatar-btn glass" id="profileBtn" aria-label="Perfil" style="position:relative">${napo('happy', '').replace('class="napo ', 'style="width:36px;height:36px" class="')}<i class="sync-dot" id="syncDot"></i></button>
     </div>
 
     <div class="row" style="align-items:flex-end;margin-bottom:14px">
@@ -208,8 +209,9 @@ function renderToday() {
 
   animateRings(el);
   $('#profileBtn').onclick = openProfile;
+  paintSync();
   $('#addWeight').onclick = openWeight;
-  const setW = (n) => { d.water = Math.max(0, Math.min(t.water + 6, n)); save(); renderToday(); tap(); };
+  const setW = (n) => { d.water = Math.max(0, Math.min(t.water + 6, n)); d.waterAt = Date.now(); save(); renderToday(); tap(); };
   $('#wPlus').onclick = () => { setW(d.water + 1); if (d.water === t.water) toast('¡Meta de agua cumplida!', '💧'); };
   $('#wMinus').onclick = () => setW(d.water - 1);
   $$('.glass-w', el).forEach((g) => { g.onclick = () => setW(+g.dataset.i + 1 === d.water ? +g.dataset.i : +g.dataset.i + 1); });
@@ -249,7 +251,7 @@ function openWeight() {
       if (!kg) return;
       const s = S(); const k = todayKey();
       s.weights = s.weights.filter((w) => w.date !== k);
-      s.weights.push({ date: k, kg });
+      s.weights.push({ date: k, kg, at: Date.now() });
       s.weights.sort((a, b) => a.date.localeCompare(b.date));
       save(); closeSheet(); renderToday(); toast('Peso guardado', '⚖️');
     };
@@ -316,7 +318,7 @@ function renderFood() {
   $$('#slotSeg button').forEach((b) => b.onclick = () => { slot = b.dataset.s; $$('#slotSeg button').forEach((x) => x.classList.toggle('on', x === b)); });
   $('#foodSearch').onclick = () => openFoodPicker(defaultSlot());
   $$('[data-slot]', el).forEach((b) => b.onclick = () => openFoodPicker(b.dataset.slot));
-  $$('[data-del]', el).forEach((b) => b.onclick = () => { d.meals = d.meals.filter((x) => x.id !== b.dataset.del); save(); renderFood(); });
+  $$('[data-del]', el).forEach((b) => b.onclick = () => { tomb(b.dataset.del); d.meals = d.meals.filter((x) => x.id !== b.dataset.del); save(); renderFood(); });
 
   const handle = async (text, image) => {
     const prev = $('#mealPreview');
@@ -719,7 +721,7 @@ function openRunDetail(id, fresh = false) {
       L.circleMarker(r.path.at(-1), { radius: 6, color: '#fff', fillColor: '#ff6fae', fillOpacity: 1 }).addTo(m);
       m.fitBounds(poly.getBounds(), { padding: [24, 24] });
     }, 450);
-    $('#rdel').onclick = () => { if (!confirm('¿Eliminar esta carrera?')) return; S().runs = S().runs.filter((x) => x.id !== id); save(); closeSheet(); renderRun(); };
+    $('#rdel').onclick = () => { if (!confirm('¿Eliminar esta carrera?')) return; tomb(id); S().runs = S().runs.filter((x) => x.id !== id); save(); closeSheet(); renderRun(); };
   });
   if (fresh) confetti();
 }
@@ -807,9 +809,11 @@ function openProfile() {
     <form id="pform">${profileForm(s.profile)}</form>
     <div class="section-title">Inteligencia artificial</div>
     <div class="field"><label>Clave de API de Claude (opcional)</label><input class="input" id="apiKey" type="password" placeholder="sk-ant-…" value="${esc(s.settings.apiKey)}" autocomplete="off"></div>
-    <div class="muted" style="font-size:12.5px;margin:-6px 0 14px">Se guarda solo en este teléfono. Consíguela en console.anthropic.com → API Keys. Activa: chat libre, fotos de platos y rutinas a tu medida.</div>
+    <div class="muted" style="font-size:12.5px;margin:-6px 0 14px">Se guarda en tus dispositivos (cifrada si sincronizas). Consíguela en console.anthropic.com → API Keys. Activa: chat libre, fotos de platos y rutinas a tu medida.</div>
     <div class="field"><label>Voz al correr</label><div class="seg" data-seg="voice"><button type="button" data-v="1" class="${s.settings.voice ? 'on' : ''}">🔊 Activada</button><button type="button" data-v="0" class="${s.settings.voice ? '' : 'on'}">Silencio</button></div></div>
     <button class="btn block" id="psave">Guardar cambios</button>
+    <div class="section-title">Sincronización</div>
+    <div class="card glass" id="syncBox"></div>
     <div class="section-title">Tus datos</div>
     <div class="grid2"><button class="btn ghost" id="pexp">Exportar</button><label class="btn ghost">Importar<input type="file" accept="application/json" id="pimp" hidden></label></div>
     <button class="btn block ghost mt" id="preset" style="color:#ff8fa3">Borrar todo</button>
@@ -833,7 +837,13 @@ function openProfile() {
       try { const obj = JSON.parse(await e.target.files[0].text()); obj.settings = { ...obj.settings, apiKey: S().settings.apiKey }; importData(obj); closeSheet(); setTab('today'); toast('Datos importados'); }
       catch { toast('Archivo no válido', '⚠️'); }
     };
-    $('#preset').onclick = () => { if (confirm('¿Borrar todos tus datos? No se puede deshacer.')) { reset(); location.reload(); } };
+    $('#preset').onclick = () => {
+      const msg = Sync.isConnected()
+        ? '¿Borrar los datos de ESTE dispositivo y desconectarlo de la sincronización? Tu copia en la nube y tus otros dispositivos no se tocan.'
+        : '¿Borrar todos tus datos? No se puede deshacer.';
+      if (confirm(msg)) { Sync.disconnect(); reset(); location.reload(); }
+    };
+    drawSyncBox();
   });
 }
 
@@ -847,8 +857,25 @@ function onboarding() {
       o.innerHTML = `<div class="step" style="text-align:center;padding-top:8vh">${napo('happy', 'lg')}
         <h1>Hola, soy <span class="grad-text">Napo</span>.</h1>
         <p class="lead">Tu coach diario para un cambio físico brutal: pesas, carreras con GPS y comida real de El Salvador.</p>
-        ${dots(0)}<button class="btn block" id="n0">Empezar</button></div>`;
+        ${dots(0)}<button class="btn block" id="n0">Empezar</button>
+        <button class="btn block ghost mt" id="nSync">Ya uso Napo en otro dispositivo</button></div>`;
       $('#n0').onclick = () => { step = 1; draw(); };
+      $('#nSync').onclick = () => { step = 'sync'; draw(); };
+    } else if (step === 'sync') {
+      o.innerHTML = `<div class="step" style="padding-top:4vh">${napo('wow', 'lg')}
+        <h1>Traé tus datos</h1>
+        <p class="lead">En tu otro dispositivo abre <b>Perfil → Sincronización → Copiar enlace</b> y ábrelo aquí. O pega tu código de sincronización:</p>
+        <div class="field"><input class="input" id="nTok" placeholder="ghp_…" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+        <button class="btn block" id="nGo">Conectar</button>
+        <button class="btn block ghost mt" id="nBack">Volver</button><div id="nErr" class="mt" style="color:#ff8fa3;font-size:13px"></div></div>`;
+      $('#nBack').onclick = () => { step = 0; draw(); };
+      $('#nGo').onclick = async () => {
+        const b = $('#nGo'); b.disabled = true; b.innerHTML = '<span class="typing"><span></span><span></span><span></span></span>';
+        try {
+          await Sync.connect($('#nTok').value);
+          if (!S().profile) throw new Error('Conectado, pero aún no hay datos guardados con ese código. Crea tu perfil primero en el otro dispositivo.');
+        } catch (e) { $('#nErr').textContent = e.message; b.disabled = false; b.textContent = 'Conectar'; }
+      };
     } else if (step === 1) {
       o.innerHTML = `<div class="step">${dots(1)}<h1>Contame de vos</h1><p class="lead">Con esto calculo tus calorías, proteína y rutina.</p>
         <form id="of" class="glass card">${profileForm(data)}</form><button class="btn block" id="n1">Calcular mi plan</button></div>`;
@@ -873,21 +900,100 @@ function onboarding() {
         s.weights = [{ date: todayKey(), kg: data.weight }];
         s.plan = AI.localRoutine();
         save();
-        o.style.transition = 'opacity .5s'; o.style.opacity = 0;
-        setTimeout(() => { o.hidden = true; o.style.opacity = ''; document.body.classList.remove('onboarding'); }, 500);
-        setTab('today'); confetti();
+        finishOnboarding(); confetti();
       };
     }
   };
   draw();
 }
 
+function finishOnboarding() {
+  const o = $('#onb');
+  if (o.hidden) return;
+  o.style.transition = 'opacity .5s'; o.style.opacity = 0;
+  setTimeout(() => { o.hidden = true; o.style.opacity = ''; document.body.classList.remove('onboarding'); }, 500);
+  setTab('today');
+}
+
+// ================= SINCRONIZACIÓN =================
+const TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=gist&description=Napo%20Daily%20sync';
+const ago = (t) => {
+  if (!t) return 'nunca';
+  const m = Math.round((Date.now() - t) / 60000);
+  return m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : new Date(t).toLocaleString('es-SV', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+};
+
+function paintSync() {
+  const i = Sync.info(); const d = $('#syncDot');
+  if (d) d.className = `sync-dot ${i.connected ? i.status : 'off'}`;
+}
+
+function drawSyncBox() {
+  const box = $('#syncBox'); if (!box) return;
+  const i = Sync.info();
+  if (!i.connected) {
+    box.innerHTML = `<div class="row" style="gap:10px"><span style="font-size:26px">☁️</span><div><h2>Usa Napo en todos tus dispositivos</h2>
+      <div class="sub">Sin crear cuentas. Tus datos se guardan <b>cifrados</b> en un gist privado de tu GitHub y se mantienen al día solos.</div></div></div>
+      <ol class="muted" style="font-size:13px;padding-left:20px;margin:12px 0">
+        <li><a href="${TOKEN_URL}" target="_blank" rel="noopener" style="color:var(--lime)">Crea tu código en GitHub</a> (ya viene marcado el permiso <b>gist</b>; en Expiration elige <b>No expiration</b>) y toca <b>Generate token</b>.</li>
+        <li>Cópialo (empieza con <b>ghp_</b>) y pégalo aquí.</li>
+      </ol>
+      <div class="field" style="margin-bottom:10px"><input class="input" id="syncTok" placeholder="ghp_…" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <button class="btn block" id="syncGo">Activar sincronización</button><div id="syncErr" class="mt" style="color:#ff8fa3;font-size:13px"></div>`;
+    $('#syncGo').onclick = async () => {
+      const b = $('#syncGo'); b.disabled = true; b.innerHTML = '<span class="typing"><span></span><span></span><span></span></span>';
+      try { await Sync.connect($('#syncTok').value); toast('Sincronización activada', '☁️'); }
+      catch (e) { $('#syncErr').textContent = e.message; b.disabled = false; b.textContent = 'Activar sincronización'; }
+      drawSyncBox();
+    };
+    return;
+  }
+  const label = { syncing: 'Sincronizando…', ok: 'Al día', error: 'Pendiente', idle: 'Conectado' }[i.status] || 'Conectado';
+  box.innerHTML = `<div class="row between"><div class="row" style="gap:10px"><span style="font-size:26px">☁️</span><div><h2>${label}</h2>
+    <div class="sub">Última sincronización: ${ago(i.lastSync)}</div></div></div><span class="sync-dot big ${i.status}"></span></div>
+    ${i.status === 'error' ? `<div class="mt" style="color:#ff8fa3;font-size:13px">${esc(i.lastError)}</div>` : ''}
+    <div class="muted mt" style="font-size:13px">Para conectar otro dispositivo, ábrele el <b>enlace</b> en el navegador, o pega el <b>código</b> en Napo. En iPhone con la app ya instalada en la pantalla de inicio, usa el código dentro de la app. Es tu llave: no la compartas con nadie.</div>
+    <div class="grid2 mt"><button class="btn ghost sm" id="syncCopy">Copiar enlace</button><button class="btn ghost sm" id="syncCode">Copiar código</button></div>
+    <button class="btn block ghost sm mt" id="syncNow">Sincronizar ya</button>
+    <button class="btn block ghost sm mt" id="syncOff" style="color:#ff8fa3">Desconectar este dispositivo</button>`;
+  $('#syncCopy').onclick = async () => {
+    try { await navigator.clipboard.writeText(Sync.setupLink()); toast('Enlace copiado', '🔗'); }
+    catch { prompt('Copia este enlace:', Sync.setupLink()); }
+  };
+  $('#syncCode').onclick = async () => {
+    const code = Sync.setupLink().split('#sync=')[1];
+    try { await navigator.clipboard.writeText(decodeURIComponent(code)); toast('Código copiado', '🔑'); }
+    catch { prompt('Copia este código:', decodeURIComponent(code)); }
+  };
+  $('#syncNow').onclick = () => Sync.syncNow();
+  $('#syncOff').onclick = () => { if (confirm('¿Desconectar? Tus datos quedan en este dispositivo y en la nube, pero dejan de sincronizarse aquí.')) { Sync.disconnect(); drawSyncBox(); } };
+}
+
+Sync.onStatus(() => { paintSync(); drawSyncBox(); });
+
+// Cuando llegan datos de otro dispositivo.
+onChange((s, { local }) => {
+  if (local) return;
+  if (s.profile) s.targets = computeTargets({ ...s.profile, weight: currentWeight() });
+  if (s.profile && !$('#onb').hidden) { finishOnboarding(); toast('¡Tus datos ya están aquí!', '☁️'); return; }
+  if (!s.profile) return;
+  const typing = document.activeElement?.closest?.('.screen, .sheet') && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
+  if (!typing && !$('#sheet').classList.contains('on')) RENDER[tab]();
+});
+
 // ================= inicio =================
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+const syncLink = Sync.init();
 if (!S().profile) onboarding();
 else {
   // Ajustar metas si el peso cambió.
   S().targets = computeTargets({ ...S().profile, weight: currentWeight() }); save();
 }
 if (S().profile) setTab('today');
+if (syncLink) {
+  toast('Conectando tus datos…', '☁️');
+  Sync.connect(syncLink)
+    .then(() => toast(S().profile ? 'Sincronización activada' : 'Conectado: crea tu perfil', '☁️'))
+    .catch((e) => toast(e.message, '⚠️'));
+} else if (Sync.isConnected()) Sync.syncNow();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S().profile && tab === 'today') renderToday(); });

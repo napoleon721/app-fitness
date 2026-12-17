@@ -128,7 +128,11 @@ const NUMS = { un: 1, una: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis
 const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
 export function localParse(text) {
-  const parts = norm(text).split(/,|\by\b|\bcon\b|\+|\n/).map((s) => s.trim()).filter(Boolean);
+  // "con" separa alimentos ("pupusas con curtido") salvo en nombres típicos ("café con leche").
+  const parts = norm(text)
+    .replace(/\bcon (leche|queso|pollo|chicharron|alguashte|azucar|nuegados)/g, 'con_$1')
+    .split(/,|\by\b|\bcon\b|\+|\n/)
+    .map((s) => s.replace(/con_/g, 'con ').trim()).filter(Boolean);
   const out = [];
   for (const part of parts) {
     let qty = 1;
@@ -138,15 +142,17 @@ export function localParse(text) {
     const words = part.split(/\s+/).filter((w) => w.length > 2 && !NUMS[w]);
     let best = null; let score = 0;
     for (const f of FOODS) {
-      const hay = norm(`${f.name} ${f.alias}`);
+      const hay = norm(`${f.name} ${f.alias}`).split(/[^a-z0-9ñ]+/);
       let s = 0;
       for (const w of words) {
         const stem = w.replace(/(es|s)$/, '');
-        if (hay.includes(stem)) s += stem.length;
+        if (hay.some((h) => h.startsWith(stem))) s += stem.length;
       }
+      if (s && words[0] && hay[0].startsWith(words[0].replace(/(es|s)$/, ''))) s += 2; // el plato empieza igual
+      s -= hay.length * 0.05; // a igual coincidencia, el nombre más específico
       if (s > score) { score = s; best = f; }
     }
-    if (best && score >= 3) {
+    if (best && score >= 2.5) {
       out.push({ name: best.name, portion: `${qty} × ${best.portion}`, kcal: best.kcal * qty, p: best.p * qty, c: best.c * qty, f: best.f * qty, foodId: best.id });
     }
   }

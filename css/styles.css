@@ -322,3 +322,12 @@ body:not([data-tab='coach']) .composer { display: none; }
 @media (min-width: 700px) {
   .screen { padding-left: calc(50vw - 300px); padding-right: calc(50vw - 300px); }
 }
+
+/* ---------- Sincronización ---------- */
+.sync-dot { position: absolute; right: -1px; top: -1px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid #0b0d14; background: transparent; }
+.sync-dot.off { display: none; }
+.sync-dot.ok, .sync-dot.idle { background: #3dff8a; }
+.sync-dot.syncing { background: var(--cyan); animation: blinkdot 1s infinite; }
+.sync-dot.error { background: var(--orange); }
+.sync-dot.big { position: static; width: 12px; height: 12px; border: 0; display: inline-block; }
+@keyframes blinkdot { 50% { opacity: 0.3; } }

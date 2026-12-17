@@ -1,6 +1,6 @@
 // Cache del app shell para que Napo abra sin conexión.
-const CACHE = 'napo-v1';
-const SHELL = ['./', 'index.html', 'css/styles.css', 'js/app.js', 'js/store.js', 'js/data.js', 'js/ai.js', 'js/run.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon.svg'];
+const CACHE = 'napo-v2';
+const SHELL = ['./', 'index.html', 'css/styles.css', 'js/app.js', 'js/store.js', 'js/data.js', 'js/ai.js', 'js/run.js', 'js/sync.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon.svg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -10,7 +10,7 @@ self.addEventListener('activate', (e) => {
 });
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.hostname === 'api.anthropic.com') return;
+  if (e.request.method !== 'GET' || url.hostname === 'api.anthropic.com' || url.hostname === 'api.github.com' || url.hostname === 'gist.githubusercontent.com') return;
   const isTile = url.hostname.endsWith('basemaps.cartocdn.com');
   e.respondWith(
     caches.match(e.request).then((hit) => {
